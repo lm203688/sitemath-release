@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   ScrollView,
@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as D from './src/domain';
 import FeedbackModal from './src/FeedbackModal';
+import { reviewOnOpen, reviewOnValue } from './src/review';
 import { GROUPS, TOOLS, encodeValue, parseFieldValue, toolById, type Field, type Tool, type Units } from './src/tools';
 import { CardGrid, DuoPanes, bodyPad, headerPad, useDuo } from './src/duo';
 import AiAssist from './src/aiAssist';
@@ -32,6 +33,11 @@ export default function App() {
   const [choices, setChoices] = useState<Record<string, Record<string, string>>>({});
   const [job, setJob] = useState<D.JobLine[]>([]);
   const [loaded, setLoaded] = useState(false);
+
+  // Rating prompt: one open per launch; the native side decides whether asking is fair.
+  useEffect(() => {
+    reviewOnOpen();
+  }, []);
 
   // ——— 持久化：本活只写在 Documents 下，不联网 ———
   useEffect(() => {
@@ -60,6 +66,17 @@ export default function App() {
     const payload: StoredJob = { lines: job };
     FileSystem.writeAsStringAsync(JOB_FILE, JSON.stringify(payload)).catch(() => {});
   }, [job, loaded]);
+
+  // Only a newly added line counts as real use; loading a saved job does not.
+  const jobCount = useRef(0);
+  useEffect(() => {
+    if (!loaded) {
+      jobCount.current = job.length;
+      return;
+    }
+    if (job.length > jobCount.current) reviewOnValue();
+    jobCount.current = job.length;
+  }, [job.length, loaded]);
 
   const textFor = useCallback(
     (t: Tool, f: Field): string => {
